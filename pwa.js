@@ -4,7 +4,7 @@
 (function () {
   "use strict";
 
-  var BUILD_ID = "pwa-c30f0de4d9e5";
+  var BUILD_ID = "pwa-99efab56ef1e";
   var VERSION = "1.0.0";
   var SW_URL = "./sw.js";
   var state = { job: null };
