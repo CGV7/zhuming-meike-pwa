@@ -1,11 +1,27 @@
-/* 濯铭美客多助手 PWA Service Worker。构建脚本会注入版本与完整预缓存清单。 */
+/* 濯铭美客多助手 PWA Service Worker。
+ * 安装阶段只等待轻量应用壳（保证主屏幕安装/启动快速可靠）；激活后由页面发起
+ * 正文图片的后台预热缓存并显示进度。新版本安装时先复制旧版本已缓存的图片，
+ * 再补齐新增图片，全部可用后页面才提示可离线并完成版本切换。
+ */
 "use strict";
 
-var BUILD_ID = "pwa-9442211b82ee";
+var BUILD_ID = "pwa-43d17aafd097";
 var CACHE_PREFIX = "zhuming-meike-kb-";
 var CACHE_NAME = CACHE_PREFIX + BUILD_ID;
-var PRECACHE = [
+var CORE = [
   "./app.js",
+  "./data/kb-data.js",
+  "./icons/apple-touch-icon.png",
+  "./icons/favicon-32.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./pwa.js",
+  "./styles.css"
+];
+var WARM = [
   "./assets/images/0001e0129b316e518616.webp",
   "./assets/images/0002b74f3775e6f18371.webp",
   "./assets/images/001aedbcf7ca39357a79.webp",
@@ -1243,75 +1259,138 @@ var PRECACHE = [
   "./assets/images/ffb04540036a7765241f.webp",
   "./assets/images/ffc76eec8ee00b8cb395.webp",
   "./assets/images/ffd3f66e72a04c55cb74.webp",
-  "./assets/images/ffd9903156a0192825f1.webp",
-  "./data/kb-data.js",
-  "./icons/apple-touch-icon.png",
-  "./icons/favicon-32.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-maskable-512.png",
-  "./index.html",
-  "./manifest.webmanifest",
-  "./pwa.js",
-  "./styles.css"
+  "./assets/images/ffd9903156a0192825f1.webp"
 ];
 var SCOPE = self.registration.scope;
-// GitHub Pages 为 HTTP/2 多路复用，单连接延迟较高；并发 24 个请求可缩短手机首装等待。
-var BATCH_SIZE = 24;
+var BATCH_SIZE = 6;
+var MAX_ROUNDS = 4;
+var warmPromise = null;
 
 function absolute(path) {
   return new URL(path, SCOPE).href;
 }
 
-function broadcastProgress(done, total) {
+function delay(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function broadcast(message) {
   return self.clients
     .matchAll({ includeUncontrolled: true, type: "window" })
     .then(function (clients) {
-      clients.forEach(function (client) {
-        client.postMessage({
-          type: "PWA_PRECACHE_PROGRESS",
-          buildId: BUILD_ID,
-          done: done,
-          total: total,
-        });
-      });
+      clients.forEach(function (client) { client.postMessage(message); });
     })
     .catch(function () {});
 }
 
-async function precacheAll() {
-  var cache = await caches.open(CACHE_NAME);
-  var done = 0;
-  for (var start = 0; start < PRECACHE.length; start += BATCH_SIZE) {
-    var batch = PRECACHE.slice(start, start + BATCH_SIZE);
-    await Promise.all(
-      batch.map(async function (path) {
-        var url = absolute(path);
-        var response = await fetch(new Request(url, { cache: "reload", redirect: "follow" }));
-        if (!response || !response.ok) {
-          throw new Error("离线缓存失败：" + path + "（HTTP " + (response ? response.status : "无响应") + "）");
-        }
-        await cache.put(url, response);
-      })
-    );
-    done += batch.length;
-    if (done === BATCH_SIZE || done === PRECACHE.length || done % (BATCH_SIZE * 4) === 0) {
-      await broadcastProgress(done, PRECACHE.length);
-    }
+function broadcastProgress(done, total) {
+  return broadcast({ type: "PWA_WARM_PROGRESS", buildId: BUILD_ID, done: done, total: total });
+}
+
+async function fetchAndCache(cache, path, reload) {
+  var url = absolute(path);
+  var response = await fetch(new Request(url, { cache: reload ? "reload" : "default", redirect: "follow" }));
+  if (!response || !response.ok) {
+    throw new Error("HTTP " + (response ? response.status : "无响应") + " " + path);
   }
-  var cachedUrls = await cache.keys();
-  if (cachedUrls.length < PRECACHE.length) {
-    throw new Error("离线缓存不完整：" + cachedUrls.length + "/" + PRECACHE.length);
+  await cache.put(url, response);
+}
+
+async function precacheCore() {
+  var cache = await caches.open(CACHE_NAME);
+  var pending = [];
+  for (var i = 0; i < CORE.length; i++) {
+    if (!(await cache.match(absolute(CORE[i])))) pending.push(CORE[i]);
+  }
+  for (var start = 0; start < pending.length; start += 8) {
+    var batch = pending.slice(start, start + 8);
+    await Promise.all(batch.map(function (path) { return fetchAndCache(cache, path, true); }));
+  }
+  var keys = await cache.keys();
+  if (keys.length < CORE.length) throw new Error("应用壳离线缓存不完整");
+}
+
+async function preservePreviousAssets() {
+  var names = await caches.keys();
+  var current = await caches.open(CACHE_NAME);
+  for (var n = 0; n < names.length; n++) {
+    var name = names[n];
+    if (name.indexOf(CACHE_PREFIX) !== 0 || name === CACHE_NAME) continue;
+    var old = await caches.open(name);
+    var requests = await old.keys();
+    for (var start = 0; start < requests.length; start += 24) {
+      await Promise.all(
+        requests.slice(start, start + 24).map(async function (request) {
+          if (await current.match(request)) return;
+          var response = await old.match(request);
+          if (response) await current.put(request, response);
+        })
+      );
+    }
   }
 }
 
+async function warmCache() {
+  var cache = await caches.open(CACHE_NAME);
+  var total = WARM.length;
+  var done = 0;
+  var round;
+  var cachedFlags = [];
+  for (var i = 0; i < WARM.length; i++) {
+    var already = Boolean(await cache.match(absolute(WARM[i])));
+    cachedFlags.push(already);
+    if (already) done++;
+  }
+  await broadcastProgress(done, total);
+  if (done === total) {
+    await broadcast({ type: "PWA_WARM_DONE", buildId: BUILD_ID, total: total });
+    return;
+  }
+  for (round = 0; round < MAX_ROUNDS && done < total; round++) {
+    var pending = [];
+    for (i = 0; i < WARM.length; i++) if (!cachedFlags[i]) pending.push(i);
+    for (var start = 0; start < pending.length; start += BATCH_SIZE) {
+      var batch = pending.slice(start, start + BATCH_SIZE);
+      await Promise.all(
+        batch.map(async function (index) {
+          try {
+            await fetchAndCache(cache, WARM[index], round > 0);
+            cachedFlags[index] = true;
+            done++;
+            await broadcastProgress(done, total);
+          } catch (error) {
+            // 暂时失败的项目进入下一轮；最后一轮后由完整性检查报告。
+          }
+        })
+      );
+    }
+    if (done < total) await delay(800 * (round + 1));
+  }
+  var missing = 0;
+  for (i = 0; i < WARM.length; i++) if (!cachedFlags[i]) missing++;
+  if (missing > 0) {
+    var failure = new Error("还有 " + missing + " 张图片尚未缓存");
+    failure.done = done;
+    throw failure;
+  }
+  await broadcastProgress(total, total);
+  await broadcast({ type: "PWA_WARM_DONE", buildId: BUILD_ID, total: total });
+}
+
+function startWarm() {
+  if (warmPromise) return warmPromise;
+  warmPromise = warmCache().finally(function () { warmPromise = null; });
+  return warmPromise;
+}
+
 self.addEventListener("install", function (event) {
-  event.waitUntil(precacheAll());
+  event.waitUntil(precacheCore());
 });
 
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     (async function () {
+      await preservePreviousAssets();
       var names = await caches.keys();
       await Promise.all(
         names.map(function (name) {
@@ -1326,8 +1405,21 @@ self.addEventListener("activate", function (event) {
 });
 
 self.addEventListener("message", function (event) {
-  if (event.data && event.data.type === "SKIP_WAITING") {
+  var data = event.data || {};
+  if (data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  } else if (data.type === "WARM_CACHE") {
+    event.waitUntil(
+      startWarm().catch(function (error) {
+        return broadcast({
+          type: "PWA_WARM_ERROR",
+          buildId: BUILD_ID,
+          done: error && Number(error.done) || 0,
+          total: WARM.length,
+          message: String(error && error.message || error),
+        });
+      })
+    );
   }
 });
 
@@ -1368,7 +1460,7 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // 同源静态内容采用缓存优先：断网仍可打开；新版本安装完成后会整体切换缓存。
+  // 同源静态内容缓存优先：应用壳立即可用，图片在后台预热完成后也可断网读取。
   event.respondWith(
     (async function () {
       var cache = await caches.open(CACHE_NAME);
