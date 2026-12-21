@@ -4,12 +4,14 @@
 (function () {
   "use strict";
 
-  var BUILD_ID = "pwa-9442211b82ee";
+  var BUILD_ID = "pwa-43d17aafd097";
   var VERSION = "1.0.0";
   var SW_URL = "./sw.js";
   var state = { job: null };
   var registrationPromise = null;
   var registrationError = null;
+  var warmWaiters = [];
+  var toastTimer = null;
 
   function now() {
     return new Date().toISOString();
@@ -143,6 +145,94 @@
     return null;
   }
 
+  function removeWarmWaiter(waiter) {
+    if (waiter.timer) clearTimeout(waiter.timer);
+    var index = warmWaiters.indexOf(waiter);
+    if (index !== -1) warmWaiters.splice(index, 1);
+  }
+
+  function requestWarmCache(timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var waiter = { resolve: resolve, reject: reject, timer: null };
+      function arm() {
+        if (waiter.timer) clearTimeout(waiter.timer);
+        waiter.timer = setTimeout(function () {
+          removeWarmWaiter(waiter);
+          reject(new Error("离线图片缓存等待超时"));
+        }, timeoutMs || 900000);
+      }
+      waiter.resolve = function () {
+        removeWarmWaiter(waiter);
+        resolve();
+      };
+      waiter.reject = function (error) {
+        removeWarmWaiter(waiter);
+        reject(error);
+      };
+      warmWaiters.push(waiter);
+      arm();
+      navigator.serviceWorker.ready
+        .then(function () {
+          var worker = navigator.serviceWorker.controller;
+          if (!worker) {
+            return new Promise(function (done) {
+              navigator.serviceWorker.addEventListener("controllerchange", function onReady() {
+                navigator.serviceWorker.removeEventListener("controllerchange", onReady);
+                done();
+              });
+            });
+          }
+        })
+        .then(function () {
+          if (warmWaiters.indexOf(waiter) === -1) return;
+          navigator.serviceWorker.controller.postMessage({ type: "WARM_CACHE", buildId: BUILD_ID });
+        })
+        .catch(function (error) {
+          if (waiter.timer) waiter.reject(error);
+        });
+    });
+  }
+
+  function onWarmProgress(data) {
+    warmWaiters.slice().forEach(function (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.timer = setTimeout(function () {
+        removeWarmWaiter(waiter);
+        waiter.reject(new Error("离线图片缓存等待超时"));
+      }, 900000);
+    });
+    var totalFiles = Number(data.total) || 1;
+    var doneFiles = Number(data.done) || 0;
+    if (state.job && state.job.status === "running" && state.job.stage === "download") {
+      var percent = 20 + Math.min(72, Math.floor((doneFiles / totalFiles) * 72));
+      patchRunning(state.job.jobId, {
+        percent: percent,
+        message: "正在缓存新版本离线图片 " + doneFiles + "/" + totalFiles + "…",
+      });
+    } else if (warmWaiters.length) {
+      toast("正在准备离线图片 " + doneFiles + "/" + totalFiles + "…", true);
+    }
+  }
+
+  function onWarmDone(data) {
+    document.documentElement.setAttribute("data-pwa-offline", "ready");
+    var waiters = warmWaiters.splice(0, warmWaiters.length);
+    waiters.forEach(function (waiter) { waiter.resolve(); });
+    if (!state.job || state.job.status !== "running") {
+      toast("离线内容已缓存完成，可以断网使用", false);
+    }
+  }
+
+  function onWarmError(data) {
+    document.documentElement.setAttribute("data-pwa-offline", "partial");
+    var error = new Error(data.message || "仍有离线图片尚未缓存");
+    var waiters = warmWaiters.splice(0, warmWaiters.length);
+    waiters.forEach(function (waiter) { waiter.reject(error); });
+    if (!state.job || state.job.status !== "running") {
+      toast("离线文字已就绪，部分图片尚未缓存；保持联网后重新打开可继续", false);
+    }
+  }
+
   async function performCheck(id, started) {
     var registration = await getRegistration();
     if (!registration.active) {
@@ -193,14 +283,28 @@
       await waitForInstalled(worker, id);
       patchRunning(id, {
         stage: "download",
-        percent: 90,
-        message: "新版本离线内容下载完成，正在切换…",
+        percent: 24,
+        message: "新版本应用已下载完成，正在切换…",
       });
       await activateNewWorker(registration, worker);
     } catch (error) {
       fail(
         id,
         "下载或切换新版本失败，可能是网络中断或手机存储空间不足。旧版本离线内容没有被替换，请稍后重试。"
+      );
+      return;
+    }
+    patchRunning(id, {
+      stage: "download",
+      percent: 24,
+      message: "新版本已切换，正在准备离线图片…",
+    });
+    try {
+      await requestWarmCache(900000);
+    } catch (error) {
+      fail(
+        id,
+        "新版本已接管，但仍有部分离线图片尚未缓存。请保持联网稍后重新打开或再次检查更新，已缓存的文字与图片不受影响。"
       );
       return;
     }
@@ -259,21 +363,28 @@
     return envelope();
   }
 
-  function toast(text) {
+  function toast(text, persistent) {
     try {
-      var box = document.createElement("div");
-      box.id = "pwaCacheToast";
-      box.setAttribute("role", "status");
+      var box = document.getElementById("pwaCacheToast");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "pwaCacheToast";
+        box.setAttribute("role", "status");
+        box.style.cssText =
+          "position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:600;" +
+          "transform:translateX(-50%);max-width:calc(100vw - 32px);padding:11px 16px;border-radius:12px;" +
+          "border:1px solid rgba(100,226,168,.28);background:#12241f;color:#c8f7e4;font-size:12.5px;" +
+          "line-height:1.6;text-align:center;box-shadow:0 16px 44px rgba(0,0,0,.45);pointer-events:none";
+        document.body.appendChild(box);
+      }
       box.textContent = text;
-      box.style.cssText =
-        "position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:600;" +
-        "transform:translateX(-50%);max-width:calc(100vw - 32px);padding:11px 16px;border-radius:12px;" +
-        "border:1px solid rgba(100,226,168,.28);background:#12241f;color:#c8f7e4;font-size:12.5px;" +
-        "line-height:1.6;text-align:center;box-shadow:0 16px 44px rgba(0,0,0,.45);pointer-events:none";
-      document.body.appendChild(box);
-      setTimeout(function () {
-        if (box.parentNode) box.parentNode.removeChild(box);
-      }, 5200);
+      if (toastTimer) clearTimeout(toastTimer);
+      if (!persistent) {
+        toastTimer = setTimeout(function () {
+          var existing = document.getElementById("pwaCacheToast");
+          if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        }, 5200);
+      }
     } catch (error) {
       /* 可忽略：仅提示离线缓存已就绪 */
     }
@@ -282,33 +393,32 @@
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (event) {
       var data = event.data;
-      if (!data || data.type !== "PWA_PRECACHE_PROGRESS") return;
-      if (!state.job || state.job.status !== "running" || state.job.stage !== "download") return;
-      if (data.buildId !== BUILD_ID && data.buildId !== state.job.targetBuildId) return;
-      var totalFiles = Number(data.total) || 1;
-      var doneFiles = Number(data.done) || 0;
-      var percent = 16 + Math.min(72, Math.floor((doneFiles / totalFiles) * 72));
-      patchRunning(state.job.jobId, {
-        percent: percent,
-        message: "正在下载新版本离线内容 " + doneFiles + "/" + totalFiles + "…",
-      });
+      if (!data) return;
+      var expectedBuild =
+        state.job && state.job.status === "running" && state.job.targetBuildId ? state.job.targetBuildId : BUILD_ID;
+      if (data.buildId && data.buildId !== expectedBuild) return;
+      if (data.type === "PWA_WARM_PROGRESS") {
+        if (warmWaiters.length) onWarmProgress(data);
+      } else if (data.type === "PWA_WARM_DONE") {
+        onWarmDone(data);
+      } else if (data.type === "PWA_WARM_ERROR") {
+        onWarmError(data);
+      }
     });
     getRegistration().catch(function () {});
     navigator.serviceWorker.ready
-      .then(function () {
-        document.documentElement.setAttribute("data-pwa-offline", "ready");
+      .then(async function () {
+        document.documentElement.setAttribute("data-pwa-offline", "warming");
         try {
           if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
         } catch (error) {
           /* 忽略：安装到主屏幕后通常已有持久存储。 */
         }
+        if (!state.job || state.job.status !== "running") toast("正在准备离线图片，请保持联网…", true);
         try {
-          if (!sessionStorage.getItem("meike-pwa-ready-notified")) {
-            sessionStorage.setItem("meike-pwa-ready-notified", "1");
-            toast("离线内容已缓存完成，可以断网使用");
-          }
+          await requestWarmCache(900000);
         } catch (error) {
-          toast("离线内容已缓存完成，可以断网使用");
+          /* 部分图片缓存失败时仍可离线阅读文字和已缓存图片；下次打开会接着补齐。 */
         }
       })
       .catch(function () {});
