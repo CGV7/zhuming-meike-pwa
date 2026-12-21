@@ -1,7 +1,7 @@
 /* 濯铭美客多助手 PWA Service Worker。构建脚本会注入版本与完整预缓存清单。 */
 "use strict";
 
-var BUILD_ID = "pwa-99efab56ef1e";
+var BUILD_ID = "pwa-9442211b82ee";
 var CACHE_PREFIX = "zhuming-meike-kb-";
 var CACHE_NAME = CACHE_PREFIX + BUILD_ID;
 var PRECACHE = [
@@ -1256,7 +1256,8 @@ var PRECACHE = [
   "./styles.css"
 ];
 var SCOPE = self.registration.scope;
-var BATCH_SIZE = 8;
+// GitHub Pages 为 HTTP/2 多路复用，单连接延迟较高；并发 24 个请求可缩短手机首装等待。
+var BATCH_SIZE = 24;
 
 function absolute(path) {
   return new URL(path, SCOPE).href;
