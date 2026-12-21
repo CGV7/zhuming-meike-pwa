@@ -1,16 +1,11 @@
 /* 濯铭美客多助手 PWA Service Worker。构建脚本会注入版本与完整预缓存清单。 */
 "use strict";
 
-var BUILD_ID = "pwa-c30f0de4d9e5";
+var BUILD_ID = "pwa-99efab56ef1e";
 var CACHE_PREFIX = "zhuming-meike-kb-";
 var CACHE_NAME = CACHE_PREFIX + BUILD_ID;
 var PRECACHE = [
   "./app.js",
-  "./assets/files/086af0e43fe5.pdf",
-  "./assets/files/7236c2a5877e.pdf",
-  "./assets/files/79d1dfef0bf9.pdf",
-  "./assets/files/e4549eb39273.pdf",
-  "./assets/files/f9f52032e1aa.pdf",
   "./assets/images/0001e0129b316e518616.webp",
   "./assets/images/0002b74f3775e6f18371.webp",
   "./assets/images/001aedbcf7ca39357a79.webp",
@@ -1350,6 +1345,8 @@ self.addEventListener("fetch", function (event) {
   var relativePath = url.pathname.slice(scopeUrl.pathname.length);
   // 更新检测和动态接口必须直达网络，绝不能命中旧缓存。
   if (relativePath === "sw.js" || relativePath === "version.json" || relativePath.indexOf("api/") === 0) return;
+  // PDF 附件体积大且浏览器可能使用 Range 请求，不进入 Cache Storage；点开时走网络。
+  if (relativePath.indexOf("assets/files/") === 0) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
