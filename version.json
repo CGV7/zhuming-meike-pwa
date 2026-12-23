@@ -1,11 +1,11 @@
 {
   "name": "濯铭美客多助手",
-  "version": "1.0.0",
-  "buildId": "pwa-43d17aafd097",
-  "publishedAt": "2026-12-21T13:34:06+08:00",
-  "articles": 152,
-  "precacheFiles": 1249,
-  "coreFiles": 11,
-  "warmImageFiles": 1238,
+  "version": "1.0.1",
+  "buildId": "pwa-8364d9531cd1",
+  "publishedAt": "2026-12-23T19:13:57+08:00",
+  "articles": 153,
+  "precacheFiles": 1257,
+  "coreFiles": 13,
+  "warmImageFiles": 1244,
   "onlineOnlyAttachments": 5
 }

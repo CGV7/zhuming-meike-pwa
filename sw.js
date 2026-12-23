@@ -5,11 +5,12 @@
  */
 "use strict";
 
-var BUILD_ID = "pwa-43d17aafd097";
+var BUILD_ID = "pwa-8364d9531cd1";
 var CACHE_PREFIX = "zhuming-meike-kb-";
 var CACHE_NAME = CACHE_PREFIX + BUILD_ID;
 var CORE = [
   "./app.js",
+  "./assets/brand/zhuoming-logo.jpg",
   "./data/kb-data.js",
   "./icons/apple-touch-icon.png",
   "./icons/favicon-32.png",
@@ -19,6 +20,7 @@ var CORE = [
   "./index.html",
   "./manifest.webmanifest",
   "./pwa.js",
+  "./splash.js",
   "./styles.css"
 ];
 var WARM = [
@@ -1259,7 +1261,13 @@ var WARM = [
   "./assets/images/ffb04540036a7765241f.webp",
   "./assets/images/ffc76eec8ee00b8cb395.webp",
   "./assets/images/ffd3f66e72a04c55cb74.webp",
-  "./assets/images/ffd9903156a0192825f1.webp"
+  "./assets/images/ffd9903156a0192825f1.webp",
+  "./assets/sync/13943656ceb5888a04f9.gif",
+  "./assets/sync/1d74eb9a67e2d2f0235e.png",
+  "./assets/sync/5c1b5b85a561584abdf8.png",
+  "./assets/sync/93132f90d31c96758677.png",
+  "./assets/sync/c9fd3a81a04a7c8d1d23.jpg",
+  "./assets/sync/d63484c402a612143cdd.png"
 ];
 var SCOPE = self.registration.scope;
 var BATCH_SIZE = 6;

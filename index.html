@@ -14,11 +14,21 @@
   <title>美客多卖家大学 · 离线知识库</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23FFE600'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='28' fill='%230A0D12'%3EML%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/jpeg" href="assets/brand/zhuoming-logo.jpg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="splash" aria-hidden="true">
+    <div class="spl-glow"></div>
+    <div class="spl-core">
+      <img class="spl-logo" src="assets/brand/zhuoming-logo.jpg" alt="" width="150" height="150">
+      <div class="spl-name" id="splName">美客多-卖家大学</div>
+      <div class="spl-sub">平台动态 · 运营课堂 · 选品洞察</div>
+      <div class="spl-line"></div>
+    </div>
+    <div class="spl-bar"><i></i></div>
+  </div>
+
   <a class="skip-link" href="#appMain">跳到主要内容</a>
 
   <div class="app" id="app">
@@ -33,7 +43,7 @@
         </button>
 
         <a class="brand" href="#/home" aria-label="美客多卖家大学离线知识库首页">
-          <span class="brand-mark" aria-hidden="true">ML</span>
+          <img class="brand-mark" src="assets/brand/zhuoming-logo.jpg" alt="" width="36" height="36" aria-hidden="true">
           <span class="brand-copy">
             <strong>卖家大学</strong>
             <span>离线知识库</span>
@@ -128,15 +138,6 @@
 
           <div class="nav-section nav-cats" id="sidebarCats" hidden></div>
 
-          <div class="sidebar-spacer"></div>
-
-          <div class="sidebar-note">
-            <span class="note-mark" aria-hidden="true">i</span>
-            <div>
-              <strong>关于这个离线库</strong>
-              <p>内容整理自美客多中国官网卖家大学。按你的需求，<b>官方直播</b>未收录。</p>
-            </div>
-          </div>
         </div>
       </aside>
 
@@ -172,5 +173,6 @@
   <script src="data/kb-data.js"></script>
   <script src="pwa.js"></script>
   <script src="app.js"></script>
+  <script src="splash.js"></script>
 </body>
 </html>

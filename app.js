@@ -324,7 +324,7 @@
     var stats = KB.meta.stats || {};
     return (
       '<footer class="site-footer">' +
-      '<span class="footer-mark" aria-hidden="true">ML</span>' +
+      '<img class="footer-mark" src="assets/brand/zhuoming-logo.jpg" alt="" width="28" height="28" aria-hidden="true">' +
       "<div>" +
       "<p>内容整理自 <a href=\"" +
       esc(KB.meta.source) +
@@ -335,7 +335,7 @@
       num(stats.articles) +
       " 篇文章 · " +
       num(stats.categories) +
-      " 个分类 · 已按需求排除官方直播" +
+      " 个分类" +
       "</p>" +
       "</div>" +
       "</footer>"
@@ -438,7 +438,7 @@
       '<div class="mind-map" id="mindMap">' +
       '<svg class="map-links" id="mapLinks" aria-hidden="true"></svg>' +
       '<div class="map-root" data-map-node="root">' +
-      '<span class="map-root-mark" aria-hidden="true">ML</span>' +
+      '<img class="map-root-mark" src="assets/brand/zhuoming-logo.jpg" alt="" width="38" height="38" aria-hidden="true">' +
       "<strong>美客多卖家大学</strong>" +
       "<span>" +
       num(stats.articles) +
@@ -470,7 +470,6 @@
       '<span class="hero-chip"><span class="chip-dot"></span><strong>' +
       num(stats.modules) +
       "</strong> 大模块</span>" +
-      '<span class="hero-chip is-muted"><span class="chip-dot"></span>已按需求排除官方直播</span>' +
       "</div>" +
       "</section>"
     );
@@ -1513,6 +1512,7 @@
       syncState.reloading = true;
       try {
         sessionStorage.setItem(SYNC_NOTICE_KEY, JSON.stringify({ result: job.result || {}, finishedAt: job.finishedAt || "" }));
+        sessionStorage.setItem("ml-kb-skip-splash-once", "1");
       } catch (error) {
         /* file:// 或无痕模式可能不允许 sessionStorage，不影响写入磁盘的同步结果 */
       }
